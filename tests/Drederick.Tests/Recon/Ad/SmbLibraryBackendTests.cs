@@ -315,4 +315,61 @@ public class SmbLibraryBackendTests
         await foreach (var u in smb.RidCycleAsync(500, 600, default)) rids.Add(u);
         Assert.Empty(rids);
     }
+
+    // --- htb-smb-rpc-userenum --- (GAP-061)
+
+    /// <summary>
+    /// GAP-061: when SmbLibraryBackend is constructed with an SmbSamrEnumerator
+    /// (the production default as of this task), SamrEnumDomainUsersAsync
+    /// shells out to the enumerator and returns its user list instead of
+    /// the legacy empty-list stub.
+    /// </summary>
+    [Fact]
+    public async Task SmbBackend_WithSamrEnumerator_ReturnsUsers()
+    {
+        var scope = ScopeLoader.Parse("10.0.0.0/24");
+        using var audit = NewAudit(out _);
+        
+        // Stub rpcclient to return a canned enumdomusers response.
+        var rpcclientOutput = 
+            "user:[alice] rid:[0x44f]\n" +
+            "user:[bob] rid:[0x450]\n";
+        var fakeRunner = new FakeRpcclientRunner
+        {
+            StdOut = rpcclientOutput,
+            ExitCode = 0,
+        };
+        
+        var samrEnumerator = new SmbSamrEnumerator(
+            scope, audit,
+            runner: fakeRunner,
+            rpcclientLocator: () => "/bin/true",
+            timeout: TimeSpan.FromSeconds(1));
+        using var smb = new SmbLibraryBackend(scope, audit, samrEnumerator);
+
+        // Trigger a negotiation (required to set _ip so SAMR can run).
+        var ip = IPAddress.Parse("10.0.0.5");
+        await smb.NegotiateAsync(ip, TimeSpan.FromMilliseconds(50), default);
+
+        var users = await smb.SamrEnumDomainUsersAsync(default);
+        Assert.Equal(2, users.Count);
+        Assert.Contains(users, u => u.SamAccountName == "alice" && u.Rid == 1103);
+        Assert.Contains(users, u => u.SamAccountName == "bob" && u.Rid == 1104);
+    }
+
+    private sealed class FakeRpcclientRunner : IRpcclientRunner
+    {
+        public string StdOut { get; set; } = string.Empty;
+        public string StdErr { get; set; } = string.Empty;
+        public int ExitCode { get; set; }
+
+        public Task<RpcclientResult> RunAsync(
+            string binaryPath,
+            IReadOnlyList<string> argv,
+            TimeSpan timeout,
+            CancellationToken ct)
+        {
+            return Task.FromResult(new RpcclientResult(ExitCode, StdOut, StdErr));
+        }
+    }
 }

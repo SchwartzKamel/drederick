@@ -103,8 +103,15 @@ public sealed class SmbNullSessionTool : IReconTool
         _scope = scope;
         _audit = audit;
         _dnsResolver = dnsResolver ?? ((host, ct) => Dns.GetHostAddressesAsync(host, ct));
-        _smbBackendFactory = smbBackendFactory ?? (() => new UnimplementedSmbBackend());
-        _ldapBackendFactory = ldapBackendFactory ?? (() => new UnimplementedLdapBackend());
+        // --- htb-smb-rpc-userenum --- (GAP-061)
+        // Production default: wire SmbLibraryBackend with SmbSamrEnumerator
+        // for real SAMR user enumeration via rpcclient.
+        _smbBackendFactory = smbBackendFactory ?? (() =>
+        {
+            var samr = new SmbSamrEnumerator(_scope, _audit);
+            return new SmbLibraryBackend(_scope, _audit, samr);
+        });
+        _ldapBackendFactory = ldapBackendFactory ?? (() => new SmbLibraryLdapBackend(_scope, _audit));
         _connectTimeout = connectTimeout;
     }
 
