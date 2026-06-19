@@ -35,7 +35,26 @@ public static class MarkdownReport
             var ports = h.Nmap?.OpenPorts ?? [];
             if (ports.Count == 0)
             {
-                sb.AppendLine("_no open TCP ports observed_");
+                // --- htb-reachability-gate --- (GAP-058)
+                // An empty port list is not automatically "no services". Tell a
+                // dead/undercounted scan apart from a genuinely empty host so we
+                // never ring the bell on a live box (HTB connected, 2026-06-18).
+                var reach = ReachabilityAssessment.Assess(h);
+                switch (reach.Verdict)
+                {
+                    case ReachabilityVerdict.Unreachable:
+                        sb.AppendLine("> ⚠️ **RECON INCOMPLETE — host may be unreachable.**");
+                        sb.AppendLine(">");
+                        sb.Append("> ").AppendLine(reach.Reason);
+                        break;
+                    case ReachabilityVerdict.ReachableNoOpenPorts:
+                        sb.Append("_no open TCP ports in scanned range_ — ").AppendLine(reach.Reason);
+                        break;
+                    default: // Reachable via native scan / other findings below
+                        sb.AppendLine("_no open nmap ports; see native scan and findings below._");
+                        break;
+                }
+                // --- end htb-reachability-gate ---
             }
             else
             {
