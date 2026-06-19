@@ -1,20 +1,33 @@
-# .wgm/memories.md — durable lessons for the fleet (keep lean, ~2000-token budget)
+# wgm loop memories — drederick
 
-- **Baseline-flaky tests (fail on `main`, NOT your fault):** Doctor seclists-detect,
-  Doctor apt-install, HtbFlagClient rate-limit timing, PipelineSmoke services-count.
-  See `.wgm/baseline-failures.txt`. Gate on `--filter` green + no NEW full-suite
-  failures beyond these four. Do **not** "fix" them.
-- **Build/test:** `dotnet build Drederick.slnx`; `dotnet test
-  tests/Drederick.Tests/Drederick.Tests.csproj [--filter <Name>]`. .NET 10 SDK.
-- **Search before you build:** every slice mirrors an existing in-repo pattern —
-  059→`Recon/Cms/PterodactylSignature.cs`+`PterodactylCveCorpus.cs`;
-  060→`Exploit/PostEx/SudoGtfoBinsTool.cs`; 030-P2→the stubbed
-  `PhishingDelivery.SendViaSmtpRelayAsync`; 042→the `ISmbNullSessionBackend` seam in
-  `Recon/Ad/SmbNullSessionTool.cs`. Read the template first.
-- **Invariant `@invariant-id:scope-in-every-tool`:** net-touching methods call
-  `_scope.Require(target)` BEFORE any I/O; pure analyzers/parsers (059 signature/corpus)
-  are exempt. 030-P2 already has the scope call — keep it.
-- **Stay in your lane:** disjoint dirs (059→Recon/Cms, 060→Exploit/PostEx,
-  030-P2→Exploit/Phishing, 042→Recon/Ad). Editing another slice's files breaks the merge.
-- **Plaintext discipline:** digest-only audit; never log/persist passwords, hashes,
-  keys, ticket bytes, or email bodies.
+Durable lessons for a fresh-context iteration. Keep lean.
+
+## Build / validate
+- Build: `dotnet build Drederick.slnx -c Debug`
+- Test (core): `dotnet test tests/Drederick.Tests/Drederick.Tests.csproj -c Debug`
+- Fast inner loop: add `--no-build --filter "FullyQualifiedName~<ClassName>"`.
+
+## Baseline test noise (NOT regressions — environment/timing flaky on this box)
+Confirmed failing on a clean checkout before any change; count varies run-to-run:
+- `DoctorHtbToolsTests.Detect_Seclists_FindsDirectoryUnderHome` (real /usr/share/seclists installed)
+- `DoctorHtbToolsTests.Install_WithAssumeYes_RunsAptPrimariesForNewTools` (apt env)
+- `Ops.FlagSubmission.HtbFlagClientTests.RateLimit_Honored_BetweenSubmissions` (timing)
+- `PipelineSmokeTests.Full_pipeline_smoke_writes_reports_db_memory_and_audit` (services count 2 vs 3)
+Gate on "no NEW failures beyond this set", not "all green".
+
+## House conventions
+- Feature code is fenced with `// --- htb-<feature> --- (GAP-NNN)` ... `// --- end ... ---`.
+- Commits: Conventional Commits with the gap id, e.g. `feat(recon): ... (GAP-058)`.
+- Invariant `@invariant-id:scope-in-every-tool`: any network-touching method calls
+  `_scope.Require(target)` first. A pure analyzer over an already-collected HostFinding
+  (like ReachabilityAssessment) touches no network, so it needs no scope check.
+- Per-host findings live on `Drederick.Recon.HostFinding`; reports read it
+  (`MarkdownReport`, `SqliteReport`, `ManualCommandsCheatsheet`).
+
+## This slice (GAP-058) — DONE
+`ReachabilityAssessment.Assess(HostFinding)` → {Reachable | ReachableNoOpenPorts | Unreachable};
+wired into MarkdownReport's zero-ports branch. Follow-ups F1–F4 in IMPLEMENTATION_PLAN.md.
+- F1: retry/backoff on Unreachable in the scan orchestration (needs fake-scanner harness).
+- F2: surface verdict in SqliteReport + autopilot "do-not-finalize" gate (so it ACTS, not just reports).
+- F3: GAP-059 FreePBX fingerprint→CVE corpus (mirror PterodactylSignature + PterodactylCveCorpus).
+- F4: GAP-060 FreePBX sysadmin incron privesc detector (PostEx; .CONTENTS magic + sanitizer bypass).

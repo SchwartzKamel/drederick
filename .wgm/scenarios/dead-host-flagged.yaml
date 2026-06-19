@@ -1,0 +1,23 @@
+# Holdout acceptance scenario — reachability gate (GAP-058, tier 1)
+# The build must NOT read this file while implementing; it is judged in Validate/Review.
+id: dead-host-flagged
+tier: 1
+title: A dead-host scan is flagged, not finalized as "no services"
+learning_source: HTB connected (2026-06-18) — drederick rang the bell on an unreachable box
+persona: The drederick autopilot finishing a recon pass
+preconditions:
+  - A HostFinding for an Easy box where the scan ran (nmap returncode 0) but the
+    host was unreachable in the window: zero open ports, no HTTP response, no
+    service replies.
+journey:
+  - The recon pass completes with an empty port list.
+  - drederick classifies host reachability before writing the report.
+  - The markdown report is generated.
+acceptance:
+  - The reachability verdict is "Unreachable" (IsSuspicious == true).
+  - The report contains a loud "RECON INCOMPLETE" / re-probe warning.
+  - The report does NOT contain the old authoritative line "_no open TCP ports observed_".
+  - A host that genuinely has open ports still renders the normal port table (no false alarm).
+  - A host that answered HTTP but reported zero ports is classed "ReachableNoOpenPorts"
+    (scan-undercount), not "Unreachable".
+verified_by: tests/Drederick.Tests/Recon/ReachabilityAssessmentTests.cs (dotnet test)
