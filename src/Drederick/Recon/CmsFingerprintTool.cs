@@ -578,6 +578,7 @@ public sealed class CmsFingerprintTool : IReconTool
             (Cms.DrupalSignature.EntryName, Cms.DrupalSignature.BuildEntry),
             (Cms.MagentoSignature.EntryName, Cms.MagentoSignature.BuildEntry),
             (Cms.SuiteCrmSignature.EntryName, Cms.SuiteCrmSignature.BuildEntry),
+            (Cms.FreePbxSignature.EntryName, Cms.FreePbxSignature.BuildEntry),
         };
         var augmentedPack = new List<CmsFingerprintEntry>(parsed.Count + pack.Length);
         augmentedPack.AddRange(parsed);
