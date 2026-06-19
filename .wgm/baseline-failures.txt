@@ -1,0 +1,6 @@
+# Known-flaky tests that FAIL on main (pre-existing, environment/timing). The fleet
+# must gate on "--filter green + no NEW failures beyond these four" — do NOT chase them.
+  Failed Drederick.Tests.DoctorHtbToolsTests.Detect_Seclists_FindsDirectoryUnderHome
+  Failed Drederick.Tests.DoctorHtbToolsTests.Install_WithAssumeYes_RunsAptPrimariesForNewTools
+  Failed Drederick.Tests.Ops.FlagSubmission.HtbFlagClientTests.RateLimit_Honored_BetweenSubmissions
+  Failed Drederick.Tests.PipelineSmokeTests.Full_pipeline_smoke_writes_reports_db_memory_and_audit

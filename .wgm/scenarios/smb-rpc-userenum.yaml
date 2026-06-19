@@ -1,0 +1,19 @@
+# Holdout acceptance scenario — SMB null-session RPC user-enum (GAP-061, tier 1)
+# The build must NOT read this file while implementing; it is judged in Validate/Review.
+id: smb-rpc-userenum
+tier: 1
+title: Null-session SAMR/LSARPC returns a user list instead of rpc_unsupported
+learning_source: code gap-042 follow-up — production SMB backend stubbed user-enum (rpc_unsupported)
+persona: The drederick SmbNullSessionTool enumerating an anonymous-friendly SMB host
+preconditions:
+  - An injected ISmbNullSessionBackend returning a canned SAMR EnumDomainUsers + LSARPC payload.
+  - A second backend that reports rpc_unsupported (degraded control).
+journey:
+  - SmbNullSessionTool runs anonymously against the host (scope required first).
+  - The backend negotiates, lists shares, then enumerates users via SAMR/LSARPC.
+acceptance:
+  - The tool emits one smb-null-session.user_found per canned user, recording RID/SAMR/LDAP origin.
+  - The aggregate smb-null-session.finish user count matches the canned set.
+  - Audit is digest-only — no plaintext credentials (the tool is anonymous by design).
+  - The rpc_unsupported control degrades gracefully to shares-only with no crash.
+verified_by: tests/Drederick.Tests/Recon/Ad/ SMB null-session tests (dotnet test --filter SmbNullSession)

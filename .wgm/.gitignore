@@ -1,0 +1,6 @@
+# wgm agent-only transient state — keep specs/plan/scenarios/tasks tracked.
+worktrees/
+*.log
+.swarm.log
+scores/
+state.toon
