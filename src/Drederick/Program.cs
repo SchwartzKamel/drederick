@@ -1599,8 +1599,13 @@ if (!string.Equals(Environment.GetEnvironmentVariable("DREDERICK_SKIP_CVE"), "1"
             ["cache_loaded"] = annotation.CacheLoaded,
         });
     }
-    catch (Exception ex) when (ex is not OperationCanceledException)
+    catch (Exception ex) when (ex is not OperationCanceledException || !cts.IsCancellationRequested)
     {
+        // Enrichment is best-effort and must never abort the run. We swallow
+        // ordinary errors and also HttpClient.Timeout cancellations (which
+        // surface as OperationCanceledException while cts was never cancelled);
+        // only a genuine caller cancellation (cts.IsCancellationRequested) is
+        // allowed to propagate.
         Console.Error.WriteLine($"cve-annotate: {ex.Message}");
         audit.Record("cve.annotate.error", new Dictionary<string, object?> { ["error"] = ex.Message });
     }

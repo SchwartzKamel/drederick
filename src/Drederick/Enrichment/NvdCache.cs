@@ -96,9 +96,17 @@ public sealed class NvdCache
                 await File.WriteAllBytesAsync(path, bytes, ct).ConfigureAwait(false);
                 anySuccess = true;
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // Genuine caller cancellation (e.g. Ctrl-C) — propagate.
+                throw;
+            }
             catch (OperationCanceledException)
             {
-                throw;
+                // HttpClient.Timeout surfaces as a TaskCanceledException even
+                // though our caller token was never cancelled. Treat it like any
+                // other transient fetch failure (offline mode) rather than letting
+                // it bubble up and crash the whole engagement.
             }
             catch
             {

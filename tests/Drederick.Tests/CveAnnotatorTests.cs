@@ -73,6 +73,20 @@ public class CveAnnotatorTests : IDisposable
         }
     }
 
+    // Simulates HttpClient.Timeout: surfaces as a TaskCanceledException (an
+    // OperationCanceledException) even though the CALLER's token was never
+    // cancelled. This used to crash the whole run on checkpoint R1.
+    private sealed class TimeoutCancelingFetcher : IHttpFetcher
+    {
+        public int Calls;
+        public Task<byte[]?> FetchAsync(string url, CancellationToken ct)
+        {
+            Calls++;
+            throw new TaskCanceledException(
+                "The request was canceled due to the configured HttpClient.Timeout of 60 seconds elapsing.");
+        }
+    }
+
     [Fact]
     public async Task NvdCache_loads_fixture()
     {
@@ -187,6 +201,59 @@ public class CveAnnotatorTests : IDisposable
         var result = await new CveAnnotator(nvd).AnnotateAsync(new List<HostFinding>(), outDir);
         Assert.False(result.CacheLoaded);
         Assert.Equal(0, result.CveCount);
+    }
+
+    // ---------- regression: HttpClient.Timeout must not crash the run ----------
+    // checkpoint R1 crashed because an NVD fetch hit HttpClient.Timeout and the
+    // resulting TaskCanceledException propagated unhandled to Program.Main.
+
+    [Fact]
+    public async Task NvdCache_tolerates_http_timeout_as_offline()
+    {
+        // Stale cache forces a refresh; the fetcher "times out" (TaskCanceledException)
+        // while the caller's token is NOT cancelled. Must fall back to the cached feed.
+        var cache = SeedCacheWithFixture();
+        foreach (var f in Directory.EnumerateFiles(cache))
+        {
+            File.SetLastWriteTimeUtc(f, DateTime.UtcNow - TimeSpan.FromDays(30));
+        }
+        var fetcher = new TimeoutCancelingFetcher();
+        var nvd = new NvdCache(cache, fetcher, TimeSpan.FromHours(24));
+
+        var entries = await nvd.LoadAsync(); // must NOT throw
+        Assert.True(fetcher.Calls > 0, "fetcher should have been attempted on a stale cache");
+        Assert.Equal(5, entries.Count); // offline fallback still loaded existing feed
+    }
+
+    [Fact]
+    public async Task Annotator_survives_http_timeout_with_no_cache()
+    {
+        // The exact checkpoint repro: NVD fetch times out, no cache, no findings.
+        // AnnotateAsync must degrade gracefully instead of throwing.
+        var nvd = new NvdCache(NewCacheDir(), new TimeoutCancelingFetcher(), TimeSpan.FromHours(24));
+        var outDir = NewOutDir();
+        new SqliteReport(outDir).WriteReport(new List<HostFinding>());
+
+        var result = await new CveAnnotator(nvd).AnnotateAsync(new List<HostFinding>(), outDir);
+        Assert.False(result.CacheLoaded);
+        Assert.Equal(0, result.CveCount);
+    }
+
+    [Fact]
+    public async Task NvdCache_propagates_genuine_caller_cancellation()
+    {
+        // A genuine caller cancellation (token IS cancelled) must still propagate.
+        var cache = SeedCacheWithFixture();
+        foreach (var f in Directory.EnumerateFiles(cache))
+        {
+            File.SetLastWriteTimeUtc(f, DateTime.UtcNow - TimeSpan.FromDays(30));
+        }
+        var nvd = new NvdCache(cache, new TimeoutCancelingFetcher(), TimeSpan.FromHours(24));
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => nvd.LoadAsync(cancelled.Token));
     }
 
     // ---------- GAP-031c: harvest products from non-nmap recon signals ----------
