@@ -1,0 +1,21 @@
+# Holdout acceptance scenario — FreePBX incron privesc (GAP-060, tier 1)
+# The build must NOT read this file while implementing; it is judged in Validate/Review.
+id: freepbx-incron-privesc
+tier: 1
+title: The asterisk->root incron privesc is detected and staged sanitizer-safely
+learning_source: HTB connected (2026-06-18) — root via FreePBX sysadmin incron, not a kernel CVE
+persona: The drederick post-exploitation check running as the asterisk user
+preconditions:
+  - An IFsProbe view where /var/spool/asterisk/** is writable by the current user.
+  - A root incron table (/etc/incron.d/sysadmin) referencing sysadmin_manager.
+  - A negative variant missing one of those two preconditions.
+journey:
+  - The incron privesc tool inspects the filesystem view as asterisk.
+  - It confirms the writable spool AND the root sysadmin_manager incron hook.
+  - It stages the MODULE.HOOK.CONTENTS payload.
+acceptance:
+  - A PrivescCandidate is returned with payload '\| chmod u+s /bin/bash' dropped at a core.logrotate.CONTENTS path.
+  - The payload contains none of the sanitizer-blocked chars (` ' " $ > < & ;) — only \|, space, / are used.
+  - Actually writing the payload is gated behind RunPermissions.AllowExecPocs.
+  - The negative variant (missing writable spool OR missing sysadmin_manager incron) returns NO candidate.
+verified_by: tests/Drederick.Tests/Exploit/PostEx/FreePbxIncronPrivescTests.cs (dotnet test --filter Incron)

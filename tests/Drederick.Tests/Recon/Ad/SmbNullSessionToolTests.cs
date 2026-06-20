@@ -344,6 +344,53 @@ public class SmbNullSessionToolTests
         Assert.Single(f.Users);
     }
 
+    // --- htb-smb-rpc-userenum --- (GAP-061)
+    /// <summary>
+    /// Task 42-2: Backend returning canned SAMR users → tool emits
+    /// smb-null-session.user_found per user with source="samr", RID, and
+    /// SAM name. Audit is digest-only (no plaintext credentials - the tool
+    /// is anonymous anyway, but verify username is the only identity field).
+    /// </summary>
+    [Fact]
+    public async Task SamrUsers_AuditEvents_IncludeOriginAndNoPlaintextCreds()
+    {
+        var scope = ScopeLoader.Parse("10.0.0.0/24");
+        using var audit = NewAudit(out var path);
+        var smb = new StubSmbBackend
+        {
+            Negotiate = new SmbNegotiateInfo("3.1.1", true, "guid"),
+            NullSessionSucceeds = true,
+            SamrUsers = new()
+            {
+                new DomainUser("alice", 1103, null, Array.Empty<string>()),
+                new DomainUser("bob", 1104, null, Array.Empty<string>()),
+            },
+        };
+        var tool = Build(scope, audit, smb, new StubLdapBackend());
+
+        var f = await tool.EnumerateAsync("10.0.0.5");
+        audit.Dispose();
+        var events = ReadAuditEvents(path);
+
+        // Each SAMR user gets one user_found event with source="samr".
+        var userFoundEvents = events.Where(l => l.Contains("smb-null-session.user_found")).ToList();
+        Assert.Equal(2, userFoundEvents.Count);
+        Assert.All(userFoundEvents, e => Assert.Contains("\"source\":\"samr\"", e));
+        
+        // Verify alice and bob are present with their RIDs.
+        Assert.Contains(userFoundEvents, e => e.Contains("\"sam\":\"alice\"") && e.Contains("\"rid\":1103"));
+        Assert.Contains(userFoundEvents, e => e.Contains("\"sam\":\"bob\"") && e.Contains("\"rid\":1104"));
+
+        // Audit security: no plaintext credentials. The tool is anonymous,
+        // so there are no passwords/hashes to leak, but verify only
+        // usernames and RIDs are logged (no password/hash/ticket fields).
+        var allAuditText = string.Join("\n", events);
+        Assert.DoesNotContain("password", allAuditText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("hash", allAuditText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("ticket", allAuditText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("credential", allAuditText, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task Cancellation_DuringRidCycle_ReturnsPartialAndDoesNotEscape()
     {

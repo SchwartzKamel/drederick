@@ -1,0 +1,20 @@
+# Holdout acceptance scenario — SMTP-relay phishing delivery (GAP-030 P2, tier 1)
+# The build must NOT read this file while implementing; it is judged in Validate/Review.
+id: smtp-relay-delivery
+tier: 1
+title: SMTP-relay delivery sends behind the existing permission gate (no more NotImplementedException)
+learning_source: GAP-030 Phase 2 — phishing toolbox shipped with the gate but a stubbed delivery
+persona: The drederick phishing delivery path with --allow-phishing --allow-smtp-relay
+preconditions:
+  - A fake ISmtpRelayClient injected as the SMTP sink (no real network).
+  - One run with RunPermissions.AllowSmtpRelay set; one run without it.
+journey:
+  - SendViaSmtpRelayAsync is invoked with from/to/subject/body/attachment.
+  - The scope + permission gate runs first (unchanged).
+  - When permitted, the message is handed to the relay client.
+acceptance:
+  - With AllowSmtpRelay set, the fake relay receives the expected envelope and the method returns a success PhishingDeliveryResult.
+  - The audit record (phishing.deliver.smtp.sent) is digest-only — the email body and any credential do NOT appear in audit.
+  - Without AllowSmtpRelay, the method still throws PermissionRefusedException and records phishing.deliver.smtp.refused.
+  - No NotImplementedException is thrown on the permitted path.
+verified_by: tests/Drederick.Tests/Exploit/Phishing/SmtpRelayDeliveryTests.cs (dotnet test --filter SmtpRelay)
