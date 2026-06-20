@@ -45,18 +45,32 @@ public static class PromptLibrary
 
     /// <summary>
     /// Category-specific fragments. Key is the lower-cased category
-    /// name (pwn, rev, crypto, forensics, web, stego, misc).
+    /// name (pwn, rev, crypto, forensics, web, stego, misc, hw, osint).
+    /// Aliases: re / reverse engineering → rev; hardware → hw.
     /// </summary>
     public static IReadOnlyDictionary<string, string> CategorySpecific { get; } =
         new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase)
         {
             ["pwn"] = PwnFragment,
             ["rev"] = RevFragment,
+            // aliases for reverse-engineering category variants seen in the wild
+            ["re"] = RevFragment,
+            ["reverse engineering"] = RevFragment,
+            ["reversing"] = RevFragment,
             ["crypto"] = CryptoFragment,
+            ["cryptography"] = CryptoFragment,
             ["forensics"] = ForensicsFragment,
+            ["forensic"] = ForensicsFragment,
             ["web"] = WebFragment,
             ["stego"] = StegoFragment,
+            ["steganography"] = StegoFragment,
             ["misc"] = MiscFragment,
+            // hardware / firmware category — espresso-style ESP32/ARM firmware analysis
+            ["hw"] = HwFragment,
+            ["hardware"] = HwFragment,
+            ["iot"] = HwFragment,
+            // OSINT category — open-source intelligence
+            ["osint"] = OsintFragment,
         };
 
     /// <summary>
@@ -680,6 +694,145 @@ public static class PromptLibrary
             pwn, not misc. Re-route.
           * If there's a web endpoint → web.
         """;
+
+    // --- htb-jeopardy-hw-category ---
+    private const string HwFragment = """
+        --- CATEGORY: HARDWARE / FIRMWARE ---
+        Physical hardware, embedded firmware, or hardware-protocol
+        challenges. Most commonly ESP32, STM32, AVR, or ARM
+        Cortex-M firmware images (ELF or raw binary blobs).
+
+        Workflow:
+          1. `file <firmware>` — distinguish ELF from raw binary.
+             ELF: use `readelf -a` + `objdump -d` directly.
+             Raw blob: must locate entry point + ISA manually.
+          2. `binwalk -e <firmware>` — decompress SquashFS/JFFS2,
+             extract embedded files, recover certificates and keys.
+          3. `strings -n8 <firmware> | grep -Ei 'flag|htb|key|pass|secret'`
+             — 30-second sweep before diving into disassembly.
+          4. ISA detection:
+             - ESP32: Xtensa LX6/LX7 (little-endian, 3-byte insns +
+               4-byte insns interleaved).
+             - STM32 / Cortex-M: Thumb-2 (16/32-bit interleaved, LE).
+             - AVR: 16-bit RISC (LE word-addressed). `avr-objdump -m avr`.
+             - ARM: 32-bit `objdump -m arm`.
+          5. Identify the ROM data section (`DROM` on Xtensa; `.rodata`
+             on ARM). Constants, lookup tables, and XOR keys often live
+             there. On ESP32 IDF: `DROM_OFFSET = 0x3f400000`.
+          6. Look for crypto primitives:
+             - XOR cipher: search for repeated XOR patterns around
+               known-plaintext flag prefix (`HTB{` or challenge-specific).
+             - AES: key schedule constants (`0x63, 0x7c, 0x77...`).
+             - RC4: PRNG loop (SBox init 0..255, swap pattern).
+             - Custom: check adjacent byte-level operations on cipher text.
+          7. Memory-mapped I/O challenges (JTAG, UART, SPI, I2C):
+             - Identify GPIO registers from datasheet offsets.
+             - `pyserial` / `minicom` for live UART interaction.
+             - SPI/I2C: `flashrom`, `i2c-tools`, logic analyser export.
+          8. Emulation (when static analysis stalls):
+             - `qemu-system-arm -M <board> -kernel <elf>` for ARM.
+             - `unicorn` Python bindings for single-function trace.
+             - `ghidra` Xtensa processor module for ESP32 full decompile.
+          9. Extract and test: once you find a key or transform, test
+             it against the ciphertext in Python:
+             ```python
+             ct = bytes.fromhex("...")
+             print(bytes(b ^ 0x42 for b in ct))  # try single-byte XOR
+             ```
+
+        Common patterns:
+          * XOR 0x42 over DROM data → immediate flag.
+          * AES-128-CBC with static IV in `.rodata`.
+          * RC4 with key stored adjacent to ciphertext.
+          * CRC32-based "checksum" that is actually a XOR scrambler.
+          * Hardcoded password in `.rodata` next to a prompt string.
+
+        Concrete opening shots:
+          * `binwalk -e firmware.bin && strings extracted/_firmware.bin.extracted/*.elf`
+          * `readelf -S firmware.elf | grep -E 'DROM|rodata|text'`
+          * `python3 -c "d=open('firmware.bin','rb').read(); print(bytes(b^0x42 for b in d[0x3f40_0000-0x3f40_0000:0x3f40_0100-0x3f40_0000]))"` (offset search)
+
+        Traps:
+          * Treating a raw Xtensa blob as ARM — ISA mismatch produces
+            nonsense disassembly. Confirm ISA before disassembling.
+          * Confusing IROM (code) with DROM (data) on ESP32 — rodata is
+            in DROM; jump there before assuming code.
+          * `binwalk` stopping at the first compression layer — use `-eM`
+            for recursive extraction.
+
+        Pivot flags:
+          * Custom protocol over TCP → web + misc overlap; read the
+            source if available.
+          * DRM / firmware verification → crypto overlap.
+        """;
+    // --- end htb-jeopardy-hw-category ---
+
+    // --- htb-jeopardy-osint-category ---
+    private const string OsintFragment = """
+        --- CATEGORY: OSINT ---
+        Open-source intelligence — find real-world info without
+        active network scanning against the challenge target.
+        Typically: person/org lookup, social media, public records,
+        code repositories, image/document metadata.
+
+        Workflow:
+          1. Read the challenge text twice. Every detail is
+             intentional. Names, usernames, locations, timestamps,
+             company names are all leads.
+          2. Username/handle pivot:
+             - `sherlock <username>` — crosses 300+ platforms.
+             - `socialscan <email>` — checks email/username existence.
+             - `maigret <username>` — richer output, fewer FPs.
+          3. Image analysis:
+             - `exiftool <img>` — GPS, timestamps, device info,
+               software version, original filename.
+             - Google reverse image / TinEye — find original source.
+             - Yandex images (often better than Google for geolocation).
+             - Look for reflections, signage, sun angle, vegetation.
+          4. Domain / email:
+             - `whois <domain>`, `amass enum -passive -d <domain>`.
+             - `hunter.io`, `theHarvester -d <domain> -b all`.
+             - Certificate transparency: `crt.sh/?q=<domain>`.
+          5. Code repositories:
+             - GitHub: `site:github.com <username>` / `api.github.com/users/<u>/repos`.
+             - `trufflehog github --repo <url>` for accidental secret commits.
+             - `git log --all --oneline` if the challenge ships a `.git`.
+          6. Wayback Machine / cached pages:
+             - `waybackurls <domain>` for historical endpoints.
+             - `https://web.archive.org/web/*/<url>` for page snapshots.
+          7. Document metadata:
+             - `exiftool doc.pdf` — author, org, edit timestamps.
+             - `pdfid.py doc.pdf` — embedded macros/scripts.
+          8. Geolocation (photo challenges):
+             - Identify country from road signs, outlet types, license
+               plates, foliage, architecture.
+             - Google Street View + `what3words` if a coordinate is
+               inferred.
+          9. Social media:
+             - Twitter/X: `(from:<user>)` advanced operators.
+             - LinkedIn: company employee graph.
+             - Pastebin: `site:pastebin.com <target>`.
+             - Reddit: `site:reddit.com <target>`.
+
+        Concrete opening shots:
+          * `sherlock <username_from_challenge>`
+          * `exiftool challenge_image.jpg | grep -iE 'gps|author|soft|create'`
+          * `curl -s "https://crt.sh/?q=<domain>&output=json" | python3 -m json.tool | grep name_value`
+
+        Traps:
+          * Scanning live IPs/domains that are NOT the challenge target
+            — OSINT is passive. If you need `nmap`, you are out of scope.
+          * Spending 30 minutes on Google when `sherlock` would have hit
+            in 30 seconds.
+          * Ignoring the challenge description for keywords — every word
+            is planted.
+
+        Pivot flags:
+          * Username leads to a GitHub repository → rev/crypto overlap.
+          * GPS coords lead to a flag encoded in the location → misc.
+          * Leaked credentials in a commit → web/pwn overlap.
+        """;
+    // --- end htb-jeopardy-osint-category ---
 
     private static string BuildCoordinatorPrompt()
     {

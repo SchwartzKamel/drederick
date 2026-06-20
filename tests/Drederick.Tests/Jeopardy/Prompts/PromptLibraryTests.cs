@@ -155,4 +155,68 @@ public sealed class PromptLibraryTests
                 $"category '{kv.Key}' mentions only {distinct.Count} tools");
         }
     }
+
+    // --- htb-jeopardy-hw-category tests ---
+
+    [Theory]
+    [InlineData("hw")]
+    [InlineData("hardware")]
+    [InlineData("HW")]
+    [InlineData("Hardware")]
+    [InlineData("iot")]
+    public void HwAliasesResolveToHwFragment(string category)
+    {
+        var fragment = PromptLibrary.CategoryOrDefault(category);
+        Assert.Contains("HARDWARE / FIRMWARE", fragment, System.StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("binwalk", fragment, System.StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("CATCH-ALL", fragment, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("re")]
+    [InlineData("RE")]
+    [InlineData("reverse engineering")]
+    [InlineData("Reverse Engineering")]
+    [InlineData("reversing")]
+    public void ReAliasesResolveToRevFragment(string category)
+    {
+        var fragment = PromptLibrary.CategoryOrDefault(category);
+        // Same fragment as "rev" — must contain the rev category header
+        Assert.Contains("REVERSE ENGINEERING", fragment, System.StringComparison.OrdinalIgnoreCase);
+        // Must not fall back to misc
+        Assert.DoesNotContain("CATCH-ALL", fragment, System.StringComparison.OrdinalIgnoreCase);
+        // Must equal the canonical "rev" fragment exactly
+        Assert.Equal(
+            PromptLibrary.CategoryOrDefault("rev"),
+            fragment);
+    }
+
+    [Theory]
+    [InlineData("osint")]
+    [InlineData("OSINT")]
+    public void OsintAliasResolveToOsintFragment(string category)
+    {
+        var fragment = PromptLibrary.CategoryOrDefault(category);
+        Assert.Contains("OSINT", fragment, System.StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("exiftool", fragment, System.StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("CATCH-ALL", fragment, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void HwBuildMentionsBinwalkAndStrings()
+    {
+        var set = PromptLibrary.Build(MakeChal("hw"), "solver-1", "claude-sonnet-4.6");
+        Assert.Contains("binwalk", set.System, System.StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("strings", set.System, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void OsintBuildMentionsSherlockAndExiftool()
+    {
+        var set = PromptLibrary.Build(MakeChal("osint"), "solver-1", "claude-sonnet-4.6");
+        Assert.Contains("sherlock", set.System, System.StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("exiftool", set.System, System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    // --- end htb-jeopardy-hw-category tests ---
 }

@@ -32,3 +32,30 @@ its validation command exited 0.
 - Artifact safety: root has `AGENTS.md` → wgm artifacts live under `.wgm/` (never clobber house files).
 - Classifier kept pure so F1/F2 can consume it without rework.
 - `report.md`/`report.json` from the connected run are intentionally preserved upstream as a bug signal; this slice changes drederick's *code*, not that archive.
+
+---
+
+## Slice B — Jeopardy `hw` + `re` + `osint` Categories (fight-log learnings) — THIS BUILD
+
+Sources: espresso challenge (HW firmware, falls to misc today), spookypass (rev/re), arenas/htb/challenges/SCAFFOLDING.
+
+| # | Task | Files / areas | Validation | Acceptance | Status |
+|---|------|---------------|------------|------------|--------|
+| B1 | Add `HwFragment` + `OsintFragment` constants + wire `["hw"]`, `["hardware"]`, `["re"]`, `["reverse engineering"]`, `["osint"]` into `CategorySpecific` | `src/Drederick/Jeopardy/Prompts/PromptLibrary.cs` | `dotnet build Drederick.slnx` exits 0 | `CategoryOrDefault("hw")` returns HW prompt; `"re"` returns same as `"rev"`; `"osint"` returns OSINT prompt | done |
+| B2 | Unit tests: `hw`, `re`, `osint` resolve to correct fragment (not `misc`) | NEW `tests/Drederick.Tests/Jeopardy/PromptLibraryCategoryTests.cs` | `dotnet test --filter PromptLibraryCategory` exits 0 | 5 assertions: hw→HW, hardware→HW, re→Rev, reverse engineering→Rev, osint→OSINT | done |
+| B3 | **Demo-validation**: full `dotnet test` green | `tests/Drederick.Tests` | `dotnet test tests/Drederick.Tests` exits 0 | All tests pass; no regressions | done |
+
+## Slice C — blinded exploit safe-linking fix (R2 readiness)
+
+Source: machines/blinded/cornerman.md R1 post-fight analysis.
+
+| # | Task | Files / areas | Validation | Acceptance | Status |
+|---|------|---------------|------------|------------|--------|
+| C1 | Apply safe-linking mangle fix to `exploit.py` Phase D + add MANGLING_KEY constant | `challenges/blinded/exploit.py` | `python3 -c "import exploit"` exits 0 (import clean) | `MANGLING_KEY = TCACHE_ENTRIES0 >> 12`; Phase D writes `LIBC_UNSORTED_BIN ^ MANGLING_KEY` not raw address | done |
+| C2 | Create `challenges/blinded/findings.db` with R1 analysis notes + R2 readiness | NEW `challenges/blinded/findings.db` | sqlite3 DB exists with notes + loot tables; flag row pending R2 | Method note documents safe-linking fix; exploit technique; no `is_flag=1` row until flag confirmed | done |
+
+## Slice D — open_secret challenge scaffolding
+
+| # | Task | Files / areas | Validation | Acceptance | Status |
+|---|------|---------------|------------|------------|--------|
+| D1 | Create `challenges/open_secret/findings.db` with schema + investigation note | NEW `challenges/open_secret/findings.db` | `sqlite3 findings.db '.tables'` shows notes + loot | Overview note category='note'; challenge open for investigation | done |

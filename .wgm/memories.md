@@ -31,3 +31,22 @@ wired into MarkdownReport's zero-ports branch. Follow-ups F1–F4 in IMPLEMENTAT
 - F2: surface verdict in SqliteReport + autopilot "do-not-finalize" gate (so it ACTS, not just reports).
 - F3: GAP-059 FreePBX fingerprint→CVE corpus (mirror PterodactylSignature + PterodactylCveCorpus).
 - F4: GAP-060 FreePBX sysadmin incron privesc detector (PostEx; .CONTENTS magic + sanitizer bypass).
+
+## Slice B — Jeopardy category extensions — DONE (2026-06-20)
+Added `hw`/`hardware`/`iot` → `HwFragment` (binwalk, strings, DROM/ESP32/ARM firmware workflow),
+`osint` → `OsintFragment` (sherlock, exiftool, crt.sh, git-log sweep),
+`re`/`reverse engineering`/`reversing` → alias for `RevFragment`.
+`cryptography` → alias for `CryptoFragment`. `forensic` → alias for `ForensicsFragment`.
+Tests: 24 prompt tests pass (was 10). No new failures vs baseline.
+Source: arenas/htb/challenges/espresso (hw) + spookypass (rev/re) usage patterns.
+
+## Slice C — blinded safe-linking fix — DONE (2026-06-20)
+Fixed `arenas/htb/challenges/blinded/exploit.py` Phase D:
+- Added `MANGLING_KEY = TCACHE_ENTRIES0 >> 12` + `LIBC_UNSORTED_BIN_MANGLED = LIBC_UNSORTED_BIN ^ MANGLING_KEY`
+- Phase D writes mangled value not raw address (R1 root cause: glibc 2.32+ safe-linking XOR)
+- Budget unchanged: 296 / 4096 bytes, 28 lines.
+- findings.db created with R1/R2 analysis notes. No flag yet (R2 needed against live target).
+
+## Slice D — open_secret scaffolding — DONE (2026-06-20)
+Created `arenas/htb/challenges/open_secret/findings.db` with schema + investigation plan note.
+Challenge files not yet downloaded; directory was empty.
