@@ -39,6 +39,14 @@ public sealed class NotesRepository
         using var cmd = conn.CreateCommand();
         cmd.CommandText = NotesSchema.GetCreateTableDdl();
         cmd.ExecuteNonQuery();
+
+        foreach (var migration in NotesSchema.GetMigrationStatements())
+        {
+            using var mig = conn.CreateCommand();
+            mig.CommandText = migration;
+            try { mig.ExecuteNonQuery(); }
+            catch (SqliteException) { /* column already exists or no-op */ }
+        }
     }
 
     /// <summary>
@@ -69,20 +77,22 @@ public sealed class NotesRepository
         cmd.CommandText = @"
             INSERT INTO notes (
                 title, content, created_at, updated_at, created_by,
-                is_flag, flag_format, tags, category, host_id, service_id,
+                is_flag, flag_value, flag_format, tags, category, host_id, service_id,
                 file_data, file_name, file_mime_type, file_size, source, is_archived
             ) VALUES (
                 @title, @content, @created_at, @updated_at, 'operator',
-                @is_flag, @flag_format, @tags, @category, @host_id, @service_id,
+                @is_flag, @flag_value, @flag_format, @tags, @category, @host_id, @service_id,
                 @file_data, @file_name, @file_mime_type, @file_size, @source, 0
             )
         ";
 
+        var isFlag = !string.IsNullOrEmpty(flagFormat);
         cmd.Parameters.AddWithValue("@title", title);
         cmd.Parameters.AddWithValue("@content", content ?? (object)DBNull.Value);
         cmd.Parameters.AddWithValue("@created_at", DateTime.UtcNow.ToString("o"));
         cmd.Parameters.AddWithValue("@updated_at", DateTime.UtcNow.ToString("o"));
-        cmd.Parameters.AddWithValue("@is_flag", !string.IsNullOrEmpty(flagFormat));
+        cmd.Parameters.AddWithValue("@is_flag", isFlag);
+        cmd.Parameters.AddWithValue("@flag_value", isFlag && content != null ? content : (object)DBNull.Value);
         cmd.Parameters.AddWithValue("@flag_format", flagFormat ?? (object)DBNull.Value);
         cmd.Parameters.AddWithValue("@tags", tags ?? (object)DBNull.Value);
         cmd.Parameters.AddWithValue("@category", category ?? "note");
@@ -114,7 +124,7 @@ public sealed class NotesRepository
         cmd.CommandText = @"
             SELECT
                 id, title, content, created_at, updated_at, created_by,
-                is_flag, flag_format, tags, category, host_id, service_id,
+                is_flag, flag_value, flag_format, tags, category, host_id, service_id,
                 file_data, file_name, file_mime_type, file_size, source, is_archived
             FROM notes
             WHERE id = @id
@@ -136,7 +146,7 @@ public sealed class NotesRepository
         conn.Open();
 
         using var cmd = conn.CreateCommand();
-        var query = "SELECT id, title, content, created_at, updated_at, created_by, is_flag, flag_format, tags, category, host_id, service_id, file_data, file_name, file_mime_type, file_size, source, is_archived FROM notes WHERE 1=1";
+        var query = "SELECT id, title, content, created_at, updated_at, created_by, is_flag, flag_value, flag_format, tags, category, host_id, service_id, file_data, file_name, file_mime_type, file_size, source, is_archived FROM notes WHERE 1=1";
 
         if (!includeArchived)
         {
@@ -176,7 +186,7 @@ public sealed class NotesRepository
         conn.Open();
 
         using var cmd = conn.CreateCommand();
-        var query = "SELECT id, title, content, created_at, updated_at, created_by, is_flag, flag_format, tags, category, host_id, service_id, file_data, file_name, file_mime_type, file_size, source, is_archived FROM notes WHERE is_flag = 1";
+        var query = "SELECT id, title, content, created_at, updated_at, created_by, is_flag, flag_value, flag_format, tags, category, host_id, service_id, file_data, file_name, file_mime_type, file_size, source, is_archived FROM notes WHERE is_flag = 1";
 
         if (!includeArchived)
         {
@@ -209,7 +219,7 @@ public sealed class NotesRepository
         cmd.CommandText = @"
             SELECT
                 id, title, content, created_at, updated_at, created_by,
-                is_flag, flag_format, tags, category, host_id, service_id,
+                is_flag, flag_value, flag_format, tags, category, host_id, service_id,
                 file_data, file_name, file_mime_type, file_size, source, is_archived
             FROM notes
             WHERE (title LIKE @search OR content LIKE @search OR tags LIKE @search)
@@ -262,6 +272,8 @@ public sealed class NotesRepository
         {
             updates.Add("content = @content");
             parameters["@content"] = content;
+            // Keep flag_value in sync: set it when the note is (or becomes) a flag
+            updates.Add("flag_value = CASE WHEN is_flag = 1 THEN @content ELSE flag_value END");
         }
         if (tags != null)
         {
@@ -277,7 +289,9 @@ public sealed class NotesRepository
         {
             updates.Add("flag_format = @flag_format");
             updates.Add("is_flag = 1");
+            updates.Add("flag_value = COALESCE(@content_for_flag, content)");
             parameters["@flag_format"] = flagFormat;
+            parameters["@content_for_flag"] = content!; // may be null — COALESCE falls back to existing content
         }
         if (isArchived.HasValue)
         {
@@ -385,6 +399,7 @@ public sealed class NotesRepository
             UpdatedAt = (string)reader["updated_at"],
             CreatedBy = (string)reader["created_by"],
             IsFlag = reader["is_flag"] is long isFlag && isFlag == 1,
+            FlagValue = reader["flag_value"] is DBNull ? null : (string)reader["flag_value"],
             FlagFormat = reader["flag_format"] is DBNull ? null : (string)reader["flag_format"],
             Tags = reader["tags"] is DBNull ? null : (string)reader["tags"],
             Category = (string)reader["category"],
@@ -411,6 +426,8 @@ public class NoteData
     public string UpdatedAt { get; set; } = "";
     public string CreatedBy { get; set; } = "operator";
     public bool IsFlag { get; set; }
+    /// <summary>The raw flag string (e.g. HTB{...}). Populated automatically from Content when IsFlag is true.</summary>
+    public string? FlagValue { get; set; }
     public string? FlagFormat { get; set; }
     public string? Tags { get; set; }
     public string Category { get; set; } = "note";

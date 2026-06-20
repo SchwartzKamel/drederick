@@ -18,20 +18,21 @@ CREATE TABLE IF NOT EXISTS notes (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   created_by TEXT NOT NULL DEFAULT 'operator',
-  
+
   is_flag BOOLEAN DEFAULT FALSE,
+  flag_value TEXT,
   flag_format TEXT,
   tags TEXT,
   category TEXT DEFAULT 'note' CHECK (category IN ('flag', 'credential', 'exploit', 'screenshot', 'command', 'note')),
-  
+
   host_id TEXT,
   service_id INTEGER,
-  
+
   file_data BLOB,
   file_name TEXT,
   file_mime_type TEXT,
   file_size INTEGER CHECK (file_size IS NULL OR file_size >= 0),
-  
+
   source TEXT DEFAULT 'cli' CHECK (source IN ('cli', 'ui', 'import')),
   is_archived BOOLEAN DEFAULT FALSE
 );
@@ -51,4 +52,15 @@ BEGIN
   WHERE id = NEW.id;
 END;
 ";
+
+    /// <summary>
+    /// Returns incremental migration statements to run after the base DDL.
+    /// Each string is executed independently so failures are isolated.
+    /// </summary>
+    public static IEnumerable<string> GetMigrationStatements()
+    {
+        // v2: dedicated flag_value column — mirrors content when is_flag=1
+        yield return "ALTER TABLE notes ADD COLUMN IF NOT EXISTS flag_value TEXT";
+        yield return "UPDATE notes SET flag_value = content WHERE is_flag = 1 AND flag_value IS NULL AND content IS NOT NULL";
+    }
 }
